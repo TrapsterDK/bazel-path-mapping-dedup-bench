@@ -1,0 +1,90 @@
+name: A/B
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_repository:
+        description: Repository of the base Bazel
+        default: bazelbuild/bazel
+      base_ref:
+        description: Commit of the base Bazel
+        required: true
+      head_repository:
+        description: Repository of the head Bazel
+        default: TrapsterDK/bazel
+      head_ref:
+        description: Commit of the head Bazel
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-bazel:
+    strategy:
+      matrix:
+        variant: [base, head]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.variant == 'base' && inputs.base_repository || inputs.head_repository }}
+          ref: ${{ matrix.variant == 'base' && inputs.base_ref || inputs.head_ref }}
+      - name: Build Bazel
+        run: bazel build //src:bazel && cp bazel-bin/src/bazel "$RUNNER_TEMP/bazel-${{ matrix.variant }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bazel-${{ matrix.variant }}
+          path: ${{ runner.temp }}/bazel-${{ matrix.variant }}
+
+  run:
+    needs: build-bazel
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bazel-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/bin
+      - name: Allow the Linux sandbox to create user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Fetch external repositories and extract both Bazel binaries
+        run: |
+          chmod +x "$RUNNER_TEMP"/bin/bazel-*
+          for variant in base head; do
+            for scenario in multi single; do
+              WARM_UP=1 bench/run.sh "$RUNNER_TEMP/bin/bazel-$variant" "$variant" "$scenario" -
+            done
+          done
+      - name: Build without cache
+        run: |
+          out="$RUNNER_TEMP/results/run-${{ matrix.run }}"
+          mkdir -p "$out"
+          # Alternate which variant goes first between runs.
+          if (( ${{ matrix.run }} % 2 )); then order=(base head); else order=(head base); fi
+          for scenario in multi single; do
+            for variant in "${order[@]}"; do
+              bench/run.sh "$RUNNER_TEMP/bin/bazel-$variant" "$variant" "$scenario" "$out"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.run }}
+          path: ${{ runner.temp }}/results
+
+  summarize:
+    needs: run
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          merge-multiple: true
+          path: results
+      - run: python3 bench/summarize.py results | tee -a "$GITHUB_STEP_SUMMARY"

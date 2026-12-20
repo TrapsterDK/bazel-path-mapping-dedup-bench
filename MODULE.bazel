@@ -1,0 +1,7 @@
+module(name = "path_mapping_dedup_repro")
+
+bazel_dep(name = "rules_cc", version = "0.2.31")
+bazel_dep(name = "platforms", version = "1.0.0")
+bazel_dep(name = "protobuf", version = "37.1")
+
+register_toolchains("//toolchain:cc_toolchain")

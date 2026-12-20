@@ -1,0 +1,9 @@
+common --experimental_output_paths=strip
+# Compile C++ in the exec configuration as in the target one, so that path mapped compiles of the
+# libraries both use (protobuf, abseil, zlib) have equal command lines.
+common --host_compilation_mode=fastbuild
+# The exec transition appends -g0 to --copt and --cxxopt on Linux; match it in the target
+# configuration.
+common --copt=-g0 --cxxopt=-g0
+# Only //toolchain, whose compiles support path mapping, is used.
+common --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
