@@ -9,10 +9,6 @@ import statistics
 import sys
 
 
-def seconds(duration):
-    return float(duration.removesuffix("s"))
-
-
 def metrics(bep_file):
     for line in bep_file.read_text().splitlines():
         event = json.loads(line)
@@ -26,10 +22,7 @@ def metrics(bep_file):
             "actions executed": int(summary["actionsExecuted"]),
             "spawns run (linux-sandbox)": runners.get("linux-sandbox", 0),
             "spawns deduplicated": runners.get("deduplicated", 0),
-            "action CPU (s)": sum(
-                seconds(d.get("userTime", "0s")) + seconds(d.get("systemTime", "0s"))
-                for d in summary["actionData"]
-            ),
+            "machine CPU (s)": float(bep_file.with_suffix(".cpu").read_text()),
             "Bazel server CPU (s)": int(build_metrics["timingMetrics"]["cpuTimeInMs"]) / 1000,
         }
     raise ValueError(f"no buildMetrics event in {bep_file}")
